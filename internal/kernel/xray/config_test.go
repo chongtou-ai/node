@@ -82,6 +82,82 @@ func TestBuildConfig_OutboundPriority(t *testing.T) {
 	}
 }
 
+func TestBuildConfig_PanelSendThrough_Preserved(t *testing.T) {
+	// Real panel shape for machine 5 node 26 / 74.
+	nc := &panel.NodeConfig{
+		Protocol:   "vless",
+		ServerPort: 8081,
+		ListenIP:   "0.0.0.0",
+		Network:    "xhttp",
+		CustomOutbounds: []panel.OutboundConfig{{
+			Tag:         "direct",
+			Protocol:    "freedom",
+			SendThrough: "204.194.52.100",
+		}},
+	}
+	// Instance YAML origin must NOT override panel-owned direct tag.
+	kcfg := config.KernelConfig{
+		Type:     "xray",
+		LogLevel: "warn",
+		CustomOutbound: []map[string]any{
+			{"protocol": "freedom", "tag": "direct", "sendThrough": "origin"},
+		},
+	}
+	spec, err := model.NodeSpecFromPanelValidated(nc, kcfg)
+	if err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	cfg := buildConfig(kcfg, spec, testUsers, kernel.TLSCert{})
+	var directs []M
+	for _, o := range cfg["outbounds"].([]M) {
+		if o["tag"] == "direct" {
+			directs = append(directs, o)
+		}
+	}
+	if len(directs) != 1 {
+		t.Fatalf("direct count=%d, want 1 (panel wins over yaml)", len(directs))
+	}
+	if got, _ := directs[0]["sendThrough"].(string); got != "204.194.52.100" {
+		t.Fatalf("sendThrough=%v, want 204.194.52.100", directs[0]["sendThrough"])
+	}
+}
+
+func TestBuildConfig_ListenIP_SetsSendThrough(t *testing.T) {
+	nc := &panel.NodeConfig{
+		Protocol:   "shadowsocks",
+		ServerPort: 111,
+		Cipher:     "aes-128-gcm",
+		ListenIP:   "204.194.52.103",
+	}
+	cfg := buildConfig(testKernelCfg, testNodeSpec(nc), testUsers, kernel.TLSCert{})
+	outbounds := cfg["outbounds"].([]M)
+	var direct M
+	for _, o := range outbounds {
+		if o["tag"] == "direct" {
+			direct = o
+			break
+		}
+	}
+	if direct == nil {
+		t.Fatal("missing direct outbound")
+	}
+	if got, _ := direct["sendThrough"].(string); got != "204.194.52.103" {
+		t.Fatalf("sendThrough=%v, want 204.194.52.103", direct["sendThrough"])
+	}
+
+	nc.ListenIP = "0.0.0.0"
+	cfg = buildConfig(testKernelCfg, testNodeSpec(nc), testUsers, kernel.TLSCert{})
+	for _, o := range cfg["outbounds"].([]M) {
+		if o["tag"] == "direct" {
+			if _, ok := o["sendThrough"]; ok {
+				t.Fatalf("wildcard listen_ip should not set sendThrough, got %v", o["sendThrough"])
+			}
+			return
+		}
+	}
+	t.Fatal("missing direct outbound")
+}
+
 func TestBuildConfig_AllProtocols_ValidJSON(t *testing.T) {
 	protocols := []struct {
 		name string

@@ -28,18 +28,22 @@ func buildConfig(kcfg config.KernelConfig, nc *model.NodeSpec, users []model.Use
 		tags[strings.ToLower(co.Tag)] = true
 	}
 
-	// Static outbounds from local config file
+	// Static outbounds from local config file (panel-owned tags win)
 	for _, co := range kcfg.CustomOutbound {
 		tag, _ := co["tag"].(string)
+		key := strings.ToLower(tag)
+		if tag != "" && tags[key] {
+			continue
+		}
 		if tag != "" {
-			tags[strings.ToLower(tag)] = true
+			tags[key] = true
 		}
 		outbounds = append(outbounds, M(co))
 	}
 
 	// Add default outbounds only if not already defined
 	if !tags["direct"] {
-		outbounds = append([]M{{"type": "direct", "tag": "direct"}}, outbounds...)
+		outbounds = append([]M{defaultDirectOutbound(nc.ListenIP)}, outbounds...)
 	}
 	if !tags["block"] {
 		outbounds = append(outbounds, M{"type": "block", "tag": "block"})
@@ -77,13 +81,41 @@ func buildConfig(kcfg config.KernelConfig, nc *model.NodeSpec, users []model.Use
 	return cfg
 }
 
+// defaultDirectOutbound builds the fallback direct outbound. When listen_ip is
+// a concrete host address, bind egress to that same IP.
+func defaultDirectOutbound(listenIP string) M {
+	direct := M{"type": "direct", "tag": "direct"}
+	if via := kernel.BindAddressFromListenIP(listenIP); via != "" {
+		if ip := net.ParseIP(via); ip != nil && ip.To4() != nil {
+			direct["inet4_bind_address"] = via
+		} else {
+			direct["inet6_bind_address"] = via
+		}
+	}
+	return direct
+}
+
 // outboundConfigToSingbox converts a structured OutboundConfig (from the panel)
 // into a sing-box outbound object. sing-box uses a flat layout where all
 // protocol-specific fields sit at the top level alongside "type" and "tag".
 func outboundConfigToSingbox(oc model.OutboundConfig) M {
+	protocol := oc.Protocol
+	switch strings.ToLower(strings.TrimSpace(protocol)) {
+	case "freedom":
+		protocol = "direct"
+	case "blackhole":
+		protocol = "block"
+	}
 	m := M{
-		"type": oc.Protocol,
+		"type": protocol,
 		"tag":  oc.Tag,
+	}
+	if via := strings.TrimSpace(oc.SendThrough); via != "" {
+		if ip := net.ParseIP(via); ip != nil && ip.To4() != nil {
+			m["inet4_bind_address"] = via
+		} else if via != "" {
+			m["inet6_bind_address"] = via
+		}
 	}
 
 	// Transform common protocol keys to sing-box native format

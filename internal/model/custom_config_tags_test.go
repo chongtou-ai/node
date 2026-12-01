@@ -67,6 +67,28 @@ func TestNodeSpecFromPanelValidated_RejectsDuplicateTagsAcrossSources(t *testing
 	}
 }
 
+func TestNodeSpecFromPanelValidated_AllowsPanelOverrideOfCustomOutbound(t *testing.T) {
+	_, err := NodeSpecFromPanelValidated(&panel.NodeConfig{
+		Protocol:   "vless",
+		ServerPort: 8081,
+		CustomOutbounds: []panel.OutboundConfig{{
+			Tag:         "direct",
+			Protocol:    "freedom",
+			SendThrough: "204.194.52.100",
+		}},
+	}, config.KernelConfig{
+		Type: "xray",
+		CustomOutbound: []map[string]any{{
+			"tag":         "direct",
+			"protocol":    "freedom",
+			"sendThrough": "origin",
+		}},
+	})
+	if err != nil {
+		t.Fatalf("panel custom_outbounds should override kernel.custom_outbound: %v", err)
+	}
+}
+
 func TestValidateOutboundTagCollisions_RejectsDuplicateRawSources(t *testing.T) {
 	err := validateOutboundTagCollisions(nil, []outboundTagSource{
 		{Tag: "warp", Source: "kernel.custom_outbound[0]"},

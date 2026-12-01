@@ -11,12 +11,16 @@ func OutboundSupportMatrix() map[string]KernelOutboundSupport {
 				"socks",
 				"http",
 				"wireguard",
+				"freedom",
+				"blackhole",
+				"dns",
 			},
 			Features: []string{
 				"tag",
 				"protocol",
 				"settings",
 				"proxy_tag",
+				"sendThrough",
 			},
 		},
 		"singbox": {
@@ -33,12 +37,16 @@ func OutboundSupportMatrix() map[string]KernelOutboundSupport {
 				"anytls",
 				"naive",
 				"mieru",
+				"direct",
+				"freedom",
+				"block",
 			},
 			Features: []string{
 				"tag",
 				"protocol",
 				"settings",
 				"proxy_tag",
+				"sendThrough",
 			},
 		},
 	}

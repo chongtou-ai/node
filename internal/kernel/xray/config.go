@@ -27,18 +27,22 @@ func buildConfig(kcfg config.KernelConfig, nc *model.NodeSpec, users []model.Use
 		tags[strings.ToLower(co.Tag)] = true
 	}
 
-	// Static outbounds from local config file
+	// Static outbounds from local config file (panel-owned tags win)
 	for _, co := range kcfg.CustomOutbound {
 		tag, _ := co["tag"].(string)
+		key := strings.ToLower(tag)
+		if tag != "" && tags[key] {
+			continue
+		}
 		if tag != "" {
-			tags[strings.ToLower(tag)] = true
+			tags[key] = true
 		}
 		outbounds = append(outbounds, M(co))
 	}
 
 	// Add default outbounds only if not already defined (Issue #1: Panel priority)
 	if !tags["direct"] {
-		outbounds = append([]M{{"protocol": "freedom", "tag": "direct"}}, outbounds...)
+		outbounds = append([]M{defaultDirectOutbound(nc.ListenIP)}, outbounds...)
 	}
 	if !tags["block"] {
 		// block is often added after direct but before others for safety
@@ -85,6 +89,17 @@ func buildConfig(kcfg config.KernelConfig, nc *model.NodeSpec, users []model.Use
 	return cfg
 }
 
+// defaultDirectOutbound builds the fallback freedom outbound. When listen_ip is
+// a concrete host address, bind egress with sendThrough to that same IP — fixed
+// bind is more reliable than Xray's "origin" on multi-IP VPS setups.
+func defaultDirectOutbound(listenIP string) M {
+	direct := M{"protocol": "freedom", "tag": "direct"}
+	if via := kernel.BindAddressFromListenIP(listenIP); via != "" {
+		direct["sendThrough"] = via
+	}
+	return direct
+}
+
 // outboundConfigToXray converts a structured OutboundConfig (from the panel)
 // into an Xray outbound object. Xray uses a nested layout where protocol-
 // specific fields go inside a "settings" key, and chain proxying uses "proxySettings".
@@ -98,6 +113,9 @@ func outboundConfigToXray(oc model.OutboundConfig) M {
 	}
 	if oc.ProxyTag != "" {
 		m["proxySettings"] = M{"tag": oc.ProxyTag}
+	}
+	if via := strings.TrimSpace(oc.SendThrough); via != "" {
+		m["sendThrough"] = via
 	}
 	return m
 }

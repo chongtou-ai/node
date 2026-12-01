@@ -137,6 +137,11 @@ func validateOutboundTagCollisions(structured []OutboundConfig, additional []out
 			continue
 		}
 		if prev, exists := seen[key]; exists {
+			// Panel custom_outbounds intentionally override instance-level
+			// kernel.custom_outbound (e.g. per-node sendThrough vs YAML origin).
+			if strings.HasPrefix(prev, "kernel.custom_outbound[") {
+				continue
+			}
 			return fmt.Errorf("custom_outbounds[%d].tag duplicates %q from %s", i, outbound.Tag, prev)
 		}
 	}
