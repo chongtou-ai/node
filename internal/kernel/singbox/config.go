@@ -39,7 +39,7 @@ func buildConfig(kcfg config.KernelConfig, nc *model.NodeSpec, users []model.Use
 
 	// Add default outbounds only if not already defined
 	if !tags["direct"] {
-		outbounds = append([]M{{"type": "direct", "tag": "direct"}}, outbounds...)
+		outbounds = append([]M{defaultDirectOutbound(nc.ListenIP)}, outbounds...)
 	}
 	if !tags["block"] {
 		outbounds = append(outbounds, M{"type": "block", "tag": "block"})
@@ -75,6 +75,20 @@ func buildConfig(kcfg config.KernelConfig, nc *model.NodeSpec, users []model.Use
 
 	mergeCustomSingbox(cfg, kcfg)
 	return cfg
+}
+
+// defaultDirectOutbound builds the fallback direct outbound. When listen_ip is
+// a concrete host address, bind egress to that same IP.
+func defaultDirectOutbound(listenIP string) M {
+	direct := M{"type": "direct", "tag": "direct"}
+	if via := kernel.BindAddressFromListenIP(listenIP); via != "" {
+		if ip := net.ParseIP(via); ip != nil && ip.To4() != nil {
+			direct["inet4_bind_address"] = via
+		} else {
+			direct["inet6_bind_address"] = via
+		}
+	}
+	return direct
 }
 
 // outboundConfigToSingbox converts a structured OutboundConfig (from the panel)

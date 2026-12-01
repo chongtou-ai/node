@@ -559,6 +559,31 @@ func TestBuildConfig(t *testing.T) {
 	assertMapValue(t, inbounds[0], "type", "shadowsocks")
 }
 
+func TestBuildConfig_ListenIP_SetsBindAddress(t *testing.T) {
+	kcfg := config.KernelConfig{Type: "singbox", LogLevel: "warn"}
+	nc := &panel.NodeConfig{
+		Protocol:   "shadowsocks",
+		ServerPort: 111,
+		Cipher:     "aes-128-gcm",
+		ListenIP:   "204.194.52.103",
+	}
+	cfg := buildConfig(kcfg, testNodeSpec(nc), testUsers, kernel.TLSCert{})
+	outbounds := cfg["outbounds"].([]M)
+	var direct M
+	for _, o := range outbounds {
+		if o["tag"] == "direct" {
+			direct = o
+			break
+		}
+	}
+	if direct == nil {
+		t.Fatal("missing direct outbound")
+	}
+	if got, _ := direct["inet4_bind_address"].(string); got != "204.194.52.103" {
+		t.Fatalf("inet4_bind_address=%v, want 204.194.52.103", direct["inet4_bind_address"])
+	}
+}
+
 func TestBuildConfig_OutboundPriority(t *testing.T) {
 	kcfg := config.KernelConfig{
 		LogLevel: "info",

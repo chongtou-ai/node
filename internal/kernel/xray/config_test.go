@@ -82,6 +82,42 @@ func TestBuildConfig_OutboundPriority(t *testing.T) {
 	}
 }
 
+func TestBuildConfig_ListenIP_SetsSendThrough(t *testing.T) {
+	nc := &panel.NodeConfig{
+		Protocol:   "shadowsocks",
+		ServerPort: 111,
+		Cipher:     "aes-128-gcm",
+		ListenIP:   "204.194.52.103",
+	}
+	cfg := buildConfig(testKernelCfg, testNodeSpec(nc), testUsers, kernel.TLSCert{})
+	outbounds := cfg["outbounds"].([]M)
+	var direct M
+	for _, o := range outbounds {
+		if o["tag"] == "direct" {
+			direct = o
+			break
+		}
+	}
+	if direct == nil {
+		t.Fatal("missing direct outbound")
+	}
+	if got, _ := direct["sendThrough"].(string); got != "204.194.52.103" {
+		t.Fatalf("sendThrough=%v, want 204.194.52.103", direct["sendThrough"])
+	}
+
+	nc.ListenIP = "0.0.0.0"
+	cfg = buildConfig(testKernelCfg, testNodeSpec(nc), testUsers, kernel.TLSCert{})
+	for _, o := range cfg["outbounds"].([]M) {
+		if o["tag"] == "direct" {
+			if _, ok := o["sendThrough"]; ok {
+				t.Fatalf("wildcard listen_ip should not set sendThrough, got %v", o["sendThrough"])
+			}
+			return
+		}
+	}
+	t.Fatal("missing direct outbound")
+}
+
 func TestBuildConfig_AllProtocols_ValidJSON(t *testing.T) {
 	protocols := []struct {
 		name string
