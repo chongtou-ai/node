@@ -52,7 +52,7 @@ func ValidateCustomOutboundsForKernel(outbounds []OutboundConfig, kernelType str
 				return fmt.Errorf("custom_outbounds[%d].protocol %q is not supported by kernel %q", i, outbound.Protocol, kernelType)
 			}
 		}
-		if err := validateOutboundSettings(i, outbound.Settings); err != nil {
+		if err := validateOutboundSettings(i, outbound); err != nil {
 			return err
 		}
 		key := strings.ToLower(tag)
@@ -82,11 +82,19 @@ func ValidateCustomOutboundsForKernel(outbounds []OutboundConfig, kernelType str
 	return nil
 }
 
-func validateOutboundSettings(index int, settings map[string]any) error {
+func validateOutboundSettings(index int, outbound OutboundConfig) error {
+	settings := outbound.Settings
+	protocol := strings.ToLower(strings.TrimSpace(outbound.Protocol))
+	// freedom/direct/block outbounds are often settings-less and only carry sendThrough.
 	if len(settings) == 0 {
-		return fmt.Errorf("custom_outbounds[%d].settings is required", index)
+		switch protocol {
+		case "freedom", "direct", "block", "blackhole", "dns":
+			return nil
+		default:
+			return fmt.Errorf("custom_outbounds[%d].settings is required", index)
+		}
 	}
-	for _, reservedKey := range []string{"tag", "protocol", "proxy_tag", "proxyTag"} {
+	for _, reservedKey := range []string{"tag", "protocol", "proxy_tag", "proxyTag", "sendThrough", "send_through"} {
 		if _, exists := settings[reservedKey]; exists {
 			return fmt.Errorf("custom_outbounds[%d].settings.%s is reserved", index, reservedKey)
 		}

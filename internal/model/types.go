@@ -69,10 +69,11 @@ type XHTTPDownlink struct {
 }
 
 type OutboundConfig struct {
-	Tag      string
-	Protocol string
-	Settings map[string]any
-	ProxyTag string
+	Tag         string
+	Protocol    string
+	Settings    map[string]any
+	ProxyTag    string
+	SendThrough string
 }
 
 type RouteRule struct {

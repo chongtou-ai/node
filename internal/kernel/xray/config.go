@@ -27,11 +27,15 @@ func buildConfig(kcfg config.KernelConfig, nc *model.NodeSpec, users []model.Use
 		tags[strings.ToLower(co.Tag)] = true
 	}
 
-	// Static outbounds from local config file
+	// Static outbounds from local config file (panel-owned tags win)
 	for _, co := range kcfg.CustomOutbound {
 		tag, _ := co["tag"].(string)
+		key := strings.ToLower(tag)
+		if tag != "" && tags[key] {
+			continue
+		}
 		if tag != "" {
-			tags[strings.ToLower(tag)] = true
+			tags[key] = true
 		}
 		outbounds = append(outbounds, M(co))
 	}
@@ -109,6 +113,9 @@ func outboundConfigToXray(oc model.OutboundConfig) M {
 	}
 	if oc.ProxyTag != "" {
 		m["proxySettings"] = M{"tag": oc.ProxyTag}
+	}
+	if via := strings.TrimSpace(oc.SendThrough); via != "" {
+		m["sendThrough"] = via
 	}
 	return m
 }

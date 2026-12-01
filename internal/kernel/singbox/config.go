@@ -28,11 +28,15 @@ func buildConfig(kcfg config.KernelConfig, nc *model.NodeSpec, users []model.Use
 		tags[strings.ToLower(co.Tag)] = true
 	}
 
-	// Static outbounds from local config file
+	// Static outbounds from local config file (panel-owned tags win)
 	for _, co := range kcfg.CustomOutbound {
 		tag, _ := co["tag"].(string)
+		key := strings.ToLower(tag)
+		if tag != "" && tags[key] {
+			continue
+		}
 		if tag != "" {
-			tags[strings.ToLower(tag)] = true
+			tags[key] = true
 		}
 		outbounds = append(outbounds, M(co))
 	}
@@ -95,9 +99,23 @@ func defaultDirectOutbound(listenIP string) M {
 // into a sing-box outbound object. sing-box uses a flat layout where all
 // protocol-specific fields sit at the top level alongside "type" and "tag".
 func outboundConfigToSingbox(oc model.OutboundConfig) M {
+	protocol := oc.Protocol
+	switch strings.ToLower(strings.TrimSpace(protocol)) {
+	case "freedom":
+		protocol = "direct"
+	case "blackhole":
+		protocol = "block"
+	}
 	m := M{
-		"type": oc.Protocol,
+		"type": protocol,
 		"tag":  oc.Tag,
+	}
+	if via := strings.TrimSpace(oc.SendThrough); via != "" {
+		if ip := net.ParseIP(via); ip != nil && ip.To4() != nil {
+			m["inet4_bind_address"] = via
+		} else if via != "" {
+			m["inet6_bind_address"] = via
+		}
 	}
 
 	// Transform common protocol keys to sing-box native format

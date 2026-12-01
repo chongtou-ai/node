@@ -82,6 +82,46 @@ func TestBuildConfig_OutboundPriority(t *testing.T) {
 	}
 }
 
+func TestBuildConfig_PanelSendThrough_Preserved(t *testing.T) {
+	// Real panel shape for machine 5 node 26 / 74.
+	nc := &panel.NodeConfig{
+		Protocol:   "vless",
+		ServerPort: 8081,
+		ListenIP:   "0.0.0.0",
+		Network:    "xhttp",
+		CustomOutbounds: []panel.OutboundConfig{{
+			Tag:         "direct",
+			Protocol:    "freedom",
+			SendThrough: "204.194.52.100",
+		}},
+	}
+	// Instance YAML origin must NOT override panel-owned direct tag.
+	kcfg := config.KernelConfig{
+		Type:     "xray",
+		LogLevel: "warn",
+		CustomOutbound: []map[string]any{
+			{"protocol": "freedom", "tag": "direct", "sendThrough": "origin"},
+		},
+	}
+	spec, err := model.NodeSpecFromPanelValidated(nc, kcfg)
+	if err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	cfg := buildConfig(kcfg, spec, testUsers, kernel.TLSCert{})
+	var directs []M
+	for _, o := range cfg["outbounds"].([]M) {
+		if o["tag"] == "direct" {
+			directs = append(directs, o)
+		}
+	}
+	if len(directs) != 1 {
+		t.Fatalf("direct count=%d, want 1 (panel wins over yaml)", len(directs))
+	}
+	if got, _ := directs[0]["sendThrough"].(string); got != "204.194.52.100" {
+		t.Fatalf("sendThrough=%v, want 204.194.52.100", directs[0]["sendThrough"])
+	}
+}
+
 func TestBuildConfig_ListenIP_SetsSendThrough(t *testing.T) {
 	nc := &panel.NodeConfig{
 		Protocol:   "shadowsocks",
