@@ -4,6 +4,12 @@
 #   curl -fsSL "$BASE/install.sh" | sudo bash -s -- \
 #     --udp-listen 上行IP:443 --ack-listen 回程IP:8444 --xhttp-host 节点Host
 #
+# Several relays on one machine, distinguished by --name (own ports, config, key, service):
+#
+#   curl -fsSL "$BASE/install.sh" | sudo bash -s -- \
+#     --name hk-a --udp-listen 0.0.0.0:10030 --ack-listen 0.0.0.0:8444 \
+#     --xhttp-host 节点Host --target 127.0.0.1:8001
+#
 # Set UDP_UPLINK_RELAY_BASE to override the download root (no trailing slash).
 set -euo pipefail
 
@@ -11,6 +17,7 @@ set -euo pipefail
 # Tag udp-uplink-relay-v1 on the public repo chongtou-ai/node.
 BASE_URL="${UDP_UPLINK_RELAY_BASE:-https://raw.githubusercontent.com/chongtou-ai/node/udp-uplink-relay-v1/udp-uplink-relay}"
 
+NAME=""
 UDP_LISTEN=""
 ACK_LISTEN=""
 TARGET=""
@@ -37,10 +44,12 @@ Required:
   --xhttp-host HOST     must match local xhttp inbound Host
 
 Optional:
+  --name NAME           instance name; own config, key, and service
+                        udp-uplink-relay@NAME. Repeat with another name and ports.
   --local-port PORT     local xhttp inbound port on 127.0.0.1 (default 8081)
   --target HOST:PORT    full local forward address (overrides --local-port)
   --xhttp-path PATH     default /
-  --force-key           rotate private.key
+  --force-key           rotate this instance's private.key
   --no-start            install only
   --quiet               verbose=false
   --base-url URL        download root (default baked / env UDP_UPLINK_RELAY_BASE)
@@ -50,6 +59,7 @@ EOF
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --name) NAME="${2:-}"; shift 2 ;;
     --udp-listen) UDP_LISTEN="${2:-}"; shift 2 ;;
     --ack-listen) ACK_LISTEN="${2:-}"; shift 2 ;;
     --target) TARGET="${2:-}"; shift 2 ;;
@@ -66,6 +76,18 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -n "$UDP_LISTEN" && -n "$ACK_LISTEN" && -n "$XHTTP_HOST" ]] || usage
+if [[ -n "$NAME" && ! "$NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$ ]]; then
+  echo "invalid --name: $NAME" >&2
+  echo "use 1-32 of letters, digits, dot, underscore, hyphen; start with a letter or digit" >&2
+  exit 1
+fi
+if [[ -n "$NAME" ]]; then
+  INSTANCE_DIR="$ETC/instances/$NAME"
+  UNIT="udp-uplink-relay@${NAME}.service"
+else
+  INSTANCE_DIR="$ETC"
+  UNIT="udp-uplink-relay.service"
+fi
 if [[ -z "$TARGET" ]]; then
   LOCAL_PORT="${LOCAL_PORT:-8081}"
   [[ "$LOCAL_PORT" =~ ^[0-9]+$ ]] && (( LOCAL_PORT >= 1 && LOCAL_PORT <= 65535 )) || {
@@ -109,10 +131,10 @@ if [[ "$got" != "$WANT_SHA" ]]; then
   exit 1
 fi
 
-install -d -m 755 "$ETC" "$PREFIX/bin"
+install -d -m 755 "$ETC" "$INSTANCE_DIR" "$PREFIX/bin"
 install -m 755 "$BIN" "$PREFIX/bin/udp-uplink-relay"
 
-KEY="$ETC/private.key"
+KEY="$INSTANCE_DIR/private.key"
 if [[ ! -f "$KEY" || "$FORCE_KEY" -eq 1 ]]; then
   mapfile -t lines < <("$PREFIX/bin/udp-uplink-relay" keygen)
   priv=""; pub=""
@@ -130,7 +152,7 @@ else
   pub="$("$PREFIX/bin/udp-uplink-relay" pubkey -key "$KEY")"
 fi
 
-CFG="$ETC/config.json"
+CFG="$INSTANCE_DIR/config.json"
 cat >"$CFG" <<EOF
 {
   "udp-listen": ["$UDP_LISTEN"],
@@ -165,7 +187,26 @@ net.core.wmem_max = 16777216
 EOF
 sysctl --system >/dev/null 2>&1 || true
 
-cat >/etc/systemd/system/udp-uplink-relay.service <<'EOF'
+if [[ -n "$NAME" ]]; then
+  cat >/etc/systemd/system/udp-uplink-relay@.service <<'EOF'
+[Unit]
+Description=xhttp packet-up UDP uplink relay (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/udp-uplink-relay run -c /etc/udp-uplink-relay/instances/%i/config.json
+Restart=always
+RestartSec=2
+LimitNOFILE=65535
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+else
+  cat >/etc/systemd/system/udp-uplink-relay.service <<'EOF'
 [Unit]
 Description=xhttp packet-up one-way UDP uplink relay
 After=network-online.target
@@ -182,12 +223,13 @@ NoNewPrivileges=true
 [Install]
 WantedBy=multi-user.target
 EOF
+fi
 
 systemctl daemon-reload
 if [[ "$START" -eq 1 ]]; then
-  systemctl enable --now udp-uplink-relay
+  systemctl enable --now "$UNIT"
   sleep 1
-  systemctl --no-pager --full status udp-uplink-relay || true
+  systemctl --no-pager --full status "$UNIT" || true
 fi
 
 udp_host="${UDP_LISTEN%:*}"
@@ -198,6 +240,8 @@ ack_port="${ACK_LISTEN##*:}"
 cat <<EOF
 
 OK  udp-uplink-relay installed ($ARCH)
+  name: ${NAME:-default}
+  service: $UNIT
   binary: $PREFIX/bin/udp-uplink-relay
   config: $CFG
   public-key: $pub
@@ -211,5 +255,5 @@ Paste into this node's xhttp-opts:
     ack-server: $ack_host
     ack-port: $ack_port
 
-Logs: journalctl -u udp-uplink-relay -f
+Logs: journalctl -u $UNIT -f
 EOF
