@@ -110,6 +110,14 @@ func (h *requestHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 		return
 	}
 
+	speedUpPath := defaultSpeedUpPath
+	if h.config != nil && h.config.SpeedUpPath != "" {
+		speedUpPath = h.config.SpeedUpPath
+	}
+	if !strings.EqualFold(speedUpPath, "off") && tryServeSpeedUp(writer, request, speedUpPath) {
+		return
+	}
+
 	if !strings.HasPrefix(request.URL.Path, h.path) {
 		errors.LogInfo(context.Background(), "failed to validate path, request:", request.URL.Path, ", config:", h.path)
 		writer.WriteHeader(http.StatusNotFound)

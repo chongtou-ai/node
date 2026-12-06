@@ -188,8 +188,10 @@ type Config struct {
 	UplinkChunkSize      *RangeConfig           `protobuf:"bytes,26,opt,name=uplinkChunkSize,proto3" json:"uplinkChunkSize,omitempty"`
 	ServerMaxHeaderBytes int32                  `protobuf:"varint,27,opt,name=serverMaxHeaderBytes,proto3" json:"serverMaxHeaderBytes,omitempty"`
 	// SpeedDownPath is a Cloudflare-compatible download endpoint (default /__down).
-	// Kept as a plain Go field (not in .proto) so in-process JSON Build can set it.
+	// SpeedUpPath is the upload counterpart (default /__up).
+	// Kept as plain Go fields (not in .proto) so in-process JSON Build can set them.
 	SpeedDownPath string `json:"speedDownPath,omitempty"`
+	SpeedUpPath   string `json:"speedUpPath,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
