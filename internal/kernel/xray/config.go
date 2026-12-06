@@ -561,12 +561,17 @@ func applyStreamSettings(base M, nc *model.NodeSpec, tc kernel.TLSCert) {
 			if v, ok := nc.NetworkSettings["mode"]; ok {
 				xhttpSettings["mode"] = v
 			}
-			// Cloudflare-style download endpoint on the xhttp listener.
-			// Panel: networkSettings.speedDownPath = "/__down" (default) or "off".
+			// Cloudflare-style speed-test endpoints on the xhttp listener.
+			// Panel: speedDownPath = "/__down", speedUpPath = "/__up", or "off".
 			if v, ok := nc.NetworkSettings["speedDownPath"]; ok {
 				xhttpSettings["speedDownPath"] = v
 			} else if v, ok := nc.NetworkSettings["speed_down_path"]; ok {
 				xhttpSettings["speedDownPath"] = v
+			}
+			if v, ok := nc.NetworkSettings["speedUpPath"]; ok {
+				xhttpSettings["speedUpPath"] = v
+			} else if v, ok := nc.NetworkSettings["speed_up_path"]; ok {
+				xhttpSettings["speedUpPath"] = v
 			}
 			if v, ok := nc.NetworkSettings["extra"]; ok {
 				// PHP sends empty arrays [] instead of {} for empty objects;
@@ -582,12 +587,22 @@ func applyStreamSettings(base M, nc *model.NodeSpec, tc kernel.TLSCert) {
 							xhttpSettings["speedDownPath"] = p
 						}
 					}
+					if _, exists := xhttpSettings["speedUpPath"]; !exists {
+						if p, ok := m["speedUpPath"]; ok {
+							xhttpSettings["speedUpPath"] = p
+						} else if p, ok := m["speed_up_path"]; ok {
+							xhttpSettings["speedUpPath"] = p
+						}
+					}
 					xhttpSettings["extra"] = m
 				}
 			}
 		}
 		if _, ok := xhttpSettings["speedDownPath"]; !ok {
 			xhttpSettings["speedDownPath"] = "/__down"
+		}
+		if _, ok := xhttpSettings["speedUpPath"]; !ok {
+			xhttpSettings["speedUpPath"] = "/__up"
 		}
 		ss["xhttpSettings"] = xhttpSettings
 

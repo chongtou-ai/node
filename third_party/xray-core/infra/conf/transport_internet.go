@@ -248,7 +248,9 @@ type SplitHTTPConfig struct {
 	// SpeedDownPath enables a Cloudflare-style download endpoint on the xhttp
 	// listener for raw speed tests, e.g. GET /__down?bytes=104857600.
 	// Empty defaults to "/__down". Set to "off" to disable.
-	SpeedDownPath        string            `json:"speedDownPath"`
+	SpeedDownPath string `json:"speedDownPath"`
+	// SpeedUpPath enables POST /__up?bytes=N upload speed tests. Empty defaults to "/__up".
+	SpeedUpPath        string            `json:"speedUpPath"`
 	Extra                json.RawMessage   `json:"extra"`
 }
 
@@ -278,9 +280,12 @@ func (c *SplitHTTPConfig) Build() (proto.Message, error) {
 		extra.Host = c.Host
 		extra.Path = c.Path
 		extra.Mode = c.Mode
-		// Preserve outer speedDownPath when extra omits it.
+		// Preserve outer speed paths when extra omits them.
 		if extra.SpeedDownPath == "" {
 			extra.SpeedDownPath = c.SpeedDownPath
+		}
+		if extra.SpeedUpPath == "" {
+			extra.SpeedUpPath = c.SpeedUpPath
 		}
 		c = &extra
 	}
@@ -412,6 +417,10 @@ func (c *SplitHTTPConfig) Build() (proto.Message, error) {
 	if speedDownPath == "" {
 		speedDownPath = "/__down"
 	}
+	speedUpPath := c.SpeedUpPath
+	if speedUpPath == "" {
+		speedUpPath = "/__up"
+	}
 
 	config := &splithttp.Config{
 		Host:                 c.Host,
@@ -440,6 +449,7 @@ func (c *SplitHTTPConfig) Build() (proto.Message, error) {
 		ScStreamUpServerSecs: newRangeConfig(c.ScStreamUpServerSecs),
 		ServerMaxHeaderBytes: c.ServerMaxHeaderBytes,
 		SpeedDownPath:        speedDownPath,
+		SpeedUpPath:          speedUpPath,
 		Xmux: &splithttp.XmuxConfig{
 			MaxConcurrency:   newRangeConfig(c.Xmux.MaxConcurrency),
 			MaxConnections:   newRangeConfig(c.Xmux.MaxConnections),
