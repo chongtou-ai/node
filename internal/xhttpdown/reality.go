@@ -128,44 +128,55 @@ func (h *realityHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !h.xhttp.NoSSEHeader {
 		w.Header().Set("Content-Type", "text/event-stream")
 	}
+	// xray copies the download on its own goroutine. Keep ResponseWriter on
+	// this request goroutine so it does not race the HTTP server.
+	pr, pw := io.Pipe()
+	go func() {
+		defer pw.Close()
+		_ = splithttp.ServeDownlink(r.Context(), sessionID, &oneWayConn{
+			w:      pw,
+			remote: tcpAddr(r.RemoteAddr),
+			local:  tcpAddr(r.Context().Value(http.LocalAddrContextKey)),
+		})
+	}()
 	w.WriteHeader(http.StatusOK)
 	flusher, _ := w.(http.Flusher)
 	if flusher != nil {
 		flusher.Flush()
 	}
-	// Stay on the ResponseWriter. Hijacking the Reality conn drops bytes that
-	// the HTTP server has not flushed yet, so the client sees a header and then
-	// nothing.
-	_ = splithttp.ServeDownlink(r.Context(), sessionID, &bodyConn{
-		writer:  w,
-		flusher: flusher,
-		remote:  tcpAddr(r.RemoteAddr),
-		local:   tcpAddr(r.Context().Value(http.LocalAddrContextKey)),
-	})
-}
-
-// bodyConn lets ServeDownlink write the proxy download into the HTTP body.
-type bodyConn struct {
-	writer  io.Writer
-	flusher http.Flusher
-	remote  net.Addr
-	local   net.Addr
-}
-
-func (c *bodyConn) Read([]byte) (int, error) { return 0, io.EOF }
-func (c *bodyConn) Write(p []byte) (int, error) {
-	n, err := c.writer.Write(p)
-	if c.flusher != nil {
-		c.flusher.Flush()
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := pr.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				_ = pr.Close()
+				return
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		if err != nil {
+			return
+		}
 	}
-	return n, err
 }
-func (c *bodyConn) Close() error                     { return nil }
-func (c *bodyConn) LocalAddr() net.Addr              { return c.local }
-func (c *bodyConn) RemoteAddr() net.Addr             { return c.remote }
-func (c *bodyConn) SetDeadline(time.Time) error      { return nil }
-func (c *bodyConn) SetReadDeadline(time.Time) error  { return nil }
-func (c *bodyConn) SetWriteDeadline(time.Time) error { return nil }
+
+// oneWayConn is the write side ServeDownlink uses for the HTTP body.
+type oneWayConn struct {
+	w      io.Writer
+	remote net.Addr
+	local  net.Addr
+}
+
+func (c *oneWayConn) Read([]byte) (int, error)         { return 0, io.EOF }
+func (c *oneWayConn) Write(p []byte) (int, error)      { return c.w.Write(p) }
+func (c *oneWayConn) Close() error                     { return nil }
+func (c *oneWayConn) LocalAddr() net.Addr              { return c.local }
+func (c *oneWayConn) RemoteAddr() net.Addr             { return c.remote }
+func (c *oneWayConn) SetDeadline(time.Time) error      { return nil }
+func (c *oneWayConn) SetReadDeadline(time.Time) error  { return nil }
+func (c *oneWayConn) SetWriteDeadline(time.Time) error { return nil }
 
 func tcpAddr(v any) net.Addr {
 	switch a := v.(type) {
