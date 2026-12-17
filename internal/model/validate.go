@@ -43,6 +43,44 @@ func ValidateNodeSpec(n *NodeSpec, kcfg config.KernelConfig) error {
 	if err := ValidateXHTTPDownlink(n, kernelType); err != nil {
 		return err
 	}
+	if err := ValidateXHTTPRealityDownlink(n, kernelType); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ValidateXHTTPRealityDownlink checks the Reality packet-up downlink.
+// A disabled or absent config is valid. It cannot share the node with Hysteria2:
+// both claim the same xhttp session downlink.
+func ValidateXHTTPRealityDownlink(n *NodeSpec, kernelType string) error {
+	if n == nil || n.XHTTPRealityDownlink == nil || !n.XHTTPRealityDownlink.Enabled {
+		return nil
+	}
+	if n.XHTTPDownlink != nil && n.XHTTPDownlink.Enabled {
+		return fmt.Errorf("xhttp_reality_downlink cannot be combined with xhttp_downlink")
+	}
+	network := strings.ToLower(strings.TrimSpace(n.Network))
+	if network != "xhttp" && network != "splithttp" {
+		return fmt.Errorf("xhttp_reality_downlink requires network xhttp")
+	}
+	if kernelType != "" && kernelType != "xray" {
+		return fmt.Errorf("xhttp_reality_downlink requires the xray kernel")
+	}
+	mode := ""
+	if n.NetworkSettings != nil {
+		mode, _ = n.NetworkSettings["mode"].(string)
+	}
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "", "packet-up", "auto":
+	default:
+		return fmt.Errorf("xhttp_reality_downlink only supports packet-up mode, got %q", mode)
+	}
+	if err := n.XHTTPRealityDownlink.Validate(); err != nil {
+		return err
+	}
+	if n.XHTTPRealityDownlink.Port == n.ServerPort {
+		return fmt.Errorf("xhttp_reality_downlink.port must be different from server_port")
+	}
 	return nil
 }
 

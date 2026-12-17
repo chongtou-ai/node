@@ -93,6 +93,9 @@ func (s *SingBox) Start(nodeConfig *model.NodeSpec, users []model.UserSpec, tls 
 	if nodeConfig != nil && nodeConfig.XHTTPDownlink != nil && nodeConfig.XHTTPDownlink.Enabled {
 		return fmt.Errorf("xhttp_downlink requires the xray kernel")
 	}
+	if nodeConfig != nil && nodeConfig.XHTTPRealityDownlink != nil && nodeConfig.XHTTPRealityDownlink.Enabled {
+		return fmt.Errorf("xhttp_reality_downlink requires the xray kernel")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

@@ -148,6 +148,25 @@ type NodeConfig struct {
 	// XHTTPDownlink carries packet-up responses over Hysteria2.
 	// The app dials Server:Port with Password. This node binds ListenIP:Port.
 	XHTTPDownlink *XHTTPDownlinkConfig `json:"xhttp_downlink,omitempty"`
+
+	// XHTTPRealityDownlink carries packet-up responses over Reality.
+	// The main inbound stays plaintext xhttp. This node binds ListenIP:Port.
+	XHTTPRealityDownlink *XHTTPRealityDownlinkConfig `json:"xhttp_reality_downlink,omitempty"`
+}
+
+// XHTTPRealityDownlinkConfig is the panel JSON object xhttp_reality_downlink.
+// The same object may also be stored at networkSettings.extra.realityDownlink.
+type XHTTPRealityDownlinkConfig struct {
+	Enabled     bool     `json:"enabled"`
+	ListenIP    string   `json:"listen_ip,omitempty"`
+	Port        int      `json:"port"`
+	PrivateKey  string   `json:"private_key"`
+	ShortID     string   `json:"short_id,omitempty"`
+	ShortIDs    []string `json:"short_ids,omitempty"`
+	ServerName  string   `json:"server_name,omitempty"`
+	ServerNames []string `json:"server_names,omitempty"`
+	Dest        string   `json:"dest,omitempty"`
+	Path        string   `json:"path,omitempty"`
 }
 
 // XHTTPDownlinkConfig is the panel JSON object xhttp_downlink.

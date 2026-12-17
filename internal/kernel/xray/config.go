@@ -578,23 +578,35 @@ func applyStreamSettings(base M, nc *model.NodeSpec, tc kernel.TLSCert) {
 				// xray rejects [] for fields that expect objects (e.g. sockopt, tlsSettings).
 				// Recursively strip empty arrays from the extra map before passing to xray.
 				if m, ok := v.(map[string]interface{}); ok && len(m) > 0 {
-					sanitizeEmptyArrays(m)
+					// realityDownlink holds the server private key. It starts a
+					// separate listener and must not be copied into xray's extra.
+					m = model.OmitRealityDownlinkExtra(m)
+					if len(m) == 0 {
+						m = nil
+					}
+					if m != nil {
+						sanitizeEmptyArrays(m)
+					}
 					// Allow speedDownPath inside extra (panel often nests transport opts there).
-					if _, exists := xhttpSettings["speedDownPath"]; !exists {
-						if p, ok := m["speedDownPath"]; ok {
-							xhttpSettings["speedDownPath"] = p
-						} else if p, ok := m["speed_down_path"]; ok {
-							xhttpSettings["speedDownPath"] = p
+					if m != nil {
+						if _, exists := xhttpSettings["speedDownPath"]; !exists {
+							if p, ok := m["speedDownPath"]; ok {
+								xhttpSettings["speedDownPath"] = p
+							} else if p, ok := m["speed_down_path"]; ok {
+								xhttpSettings["speedDownPath"] = p
+							}
+						}
+						if _, exists := xhttpSettings["speedUpPath"]; !exists {
+							if p, ok := m["speedUpPath"]; ok {
+								xhttpSettings["speedUpPath"] = p
+							} else if p, ok := m["speed_up_path"]; ok {
+								xhttpSettings["speedUpPath"] = p
+							}
+						}
+						if len(m) > 0 {
+							xhttpSettings["extra"] = m
 						}
 					}
-					if _, exists := xhttpSettings["speedUpPath"]; !exists {
-						if p, ok := m["speedUpPath"]; ok {
-							xhttpSettings["speedUpPath"] = p
-						} else if p, ok := m["speed_up_path"]; ok {
-							xhttpSettings["speedUpPath"] = p
-						}
-					}
-					xhttpSettings["extra"] = m
 				}
 			}
 		}

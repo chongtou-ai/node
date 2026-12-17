@@ -52,6 +52,23 @@ type StandaloneNodeConfig struct {
 
 	// XHTTPDownlink serves packet-up responses on Hysteria2.
 	XHTTPDownlink *XHTTPDownlinkConfig `yaml:"xhttp_downlink,omitempty"`
+
+	// XHTTPRealityDownlink serves packet-up responses on Reality.
+	XHTTPRealityDownlink *XHTTPRealityDownlinkConfig `yaml:"xhttp_reality_downlink,omitempty"`
+}
+
+// XHTTPRealityDownlinkConfig is the standalone YAML form of xhttp_reality_downlink.
+type XHTTPRealityDownlinkConfig struct {
+	Enabled     bool     `yaml:"enabled"`
+	ListenIP    string   `yaml:"listen_ip,omitempty"`
+	Port        int      `yaml:"port"`
+	PrivateKey  string   `yaml:"private_key"`
+	ShortID     string   `yaml:"short_id,omitempty"`
+	ShortIDs    []string `yaml:"short_ids,omitempty"`
+	ServerName  string   `yaml:"server_name,omitempty"`
+	ServerNames []string `yaml:"server_names,omitempty"`
+	Dest        string   `yaml:"dest,omitempty"`
+	Path        string   `yaml:"path,omitempty"`
 }
 
 // XHTTPDownlinkConfig is the standalone YAML form of the panel xhttp_downlink object.
