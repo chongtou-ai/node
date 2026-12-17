@@ -56,38 +56,63 @@ func NodeSpecFromStandalone(cfg *config.Config) *NodeSpec {
 	}
 
 	return &NodeSpec{
-		Protocol:            sc.Node.Protocol,
-		ListenIP:            sc.Node.ListenIP,
-		ServerPort:          sc.Node.ServerPort,
-		Network:             sc.Node.Network,
-		NetworkSettings:     cloneAnyMap(sc.Node.NetworkSettings),
-		Routes:              routes,
-		CustomRouteRules:    customRouteRules,
-		KernelType:          cfg.Kernel.Type,
-		KernelLogLevel:      cfg.Kernel.LogLevel,
-		Cipher:              sc.Node.Cipher,
-		Plugin:              sc.Node.Plugin,
-		PluginOpt:           sc.Node.PluginOpt,
-		ServerKey:           sc.Node.ServerKey,
-		TLS:                 sc.Node.TLS,
-		Flow:                sc.Node.Flow,
-		Decryption:          sc.Node.Decryption,
-		TLSSettings:         cloneAnyMap(sc.Node.TLSSettings),
-		Host:                sc.Node.Host,
-		ServerName:          sc.Node.ServerName,
-		Version:             sc.Node.Version,
-		UpMbps:              sc.Node.UpMbps,
-		DownMbps:            sc.Node.DownMbps,
-		Obfs:                sc.Node.Obfs,
-		ObfsPassword:        sc.Node.ObfsPassword,
-		CongestionControl:   sc.Node.CongestionControl,
-		PaddingScheme:       sc.Node.PaddingScheme,
-		Transport:           sc.Node.Transport,
-		TrafficPattern:      sc.Node.TrafficPattern,
-		Multiplex:           multiplex,
-		AcceptProxyProtocol: sc.Node.AcceptProxyProtocol,
-		XHTTPDownlink:       xhttpDownlinkFromStandalone(sc.Node.XHTTPDownlink),
+		Protocol:             sc.Node.Protocol,
+		ListenIP:             sc.Node.ListenIP,
+		ServerPort:           sc.Node.ServerPort,
+		Network:              sc.Node.Network,
+		NetworkSettings:      cloneAnyMap(sc.Node.NetworkSettings),
+		Routes:               routes,
+		CustomRouteRules:     customRouteRules,
+		KernelType:           cfg.Kernel.Type,
+		KernelLogLevel:       cfg.Kernel.LogLevel,
+		Cipher:               sc.Node.Cipher,
+		Plugin:               sc.Node.Plugin,
+		PluginOpt:            sc.Node.PluginOpt,
+		ServerKey:            sc.Node.ServerKey,
+		TLS:                  sc.Node.TLS,
+		Flow:                 sc.Node.Flow,
+		Decryption:           sc.Node.Decryption,
+		TLSSettings:          cloneAnyMap(sc.Node.TLSSettings),
+		Host:                 sc.Node.Host,
+		ServerName:           sc.Node.ServerName,
+		Version:              sc.Node.Version,
+		UpMbps:               sc.Node.UpMbps,
+		DownMbps:             sc.Node.DownMbps,
+		Obfs:                 sc.Node.Obfs,
+		ObfsPassword:         sc.Node.ObfsPassword,
+		CongestionControl:    sc.Node.CongestionControl,
+		PaddingScheme:        sc.Node.PaddingScheme,
+		Transport:            sc.Node.Transport,
+		TrafficPattern:       sc.Node.TrafficPattern,
+		Multiplex:            multiplex,
+		AcceptProxyProtocol:  sc.Node.AcceptProxyProtocol,
+		XHTTPDownlink:        xhttpDownlinkFromStandalone(sc.Node.XHTTPDownlink),
+		XHTTPRealityDownlink: realityDownlinkFromStandalone(sc.Node.XHTTPRealityDownlink, sc.Node.NetworkSettings),
 	}
+}
+
+func realityDownlinkFromStandalone(in *config.XHTTPRealityDownlinkConfig, network map[string]any) *XHTTPRealityDownlink {
+	if in != nil && in.Enabled {
+		names := append([]string{}, in.ServerNames...)
+		if in.ServerName != "" {
+			names = append([]string{in.ServerName}, names...)
+		}
+		ids := append([]string{}, in.ShortIDs...)
+		if in.ShortID != "" {
+			ids = append([]string{in.ShortID}, ids...)
+		}
+		return &XHTTPRealityDownlink{
+			Enabled:     true,
+			ListenIP:    in.ListenIP,
+			Port:        in.Port,
+			PrivateKey:  in.PrivateKey,
+			ShortIDs:    ids,
+			ServerNames: names,
+			Dest:        in.Dest,
+			Path:        in.Path,
+		}
+	}
+	return RealityDownlinkFromNetwork(network)
 }
 
 func xhttpDownlinkFromStandalone(in *config.XHTTPDownlinkConfig) *XHTTPDownlink {

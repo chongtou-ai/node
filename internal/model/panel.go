@@ -92,43 +92,68 @@ func NodeSpecFromPanel(nc *panel.NodeConfig) *NodeSpec {
 	}
 
 	return &NodeSpec{
-		Protocol:            nc.Protocol,
-		ListenIP:            nc.ListenIP,
-		ServerPort:          nc.ServerPort,
-		Network:             nc.Network,
-		NetworkSettings:     cloneAnyMap(nc.NetworkSettings),
-		Routes:              routes,
-		KernelType:          nc.KernelType,
-		KernelLogLevel:      nc.KernelLogLevel,
-		CustomOutbounds:     outbounds,
-		CustomRoutes:        cloneMapSlice(nc.CustomRoutes),
-		CustomRouteRules:    customRouteRules,
-		CertConfig:          certCfg,
-		AutoTLS:             nc.AutoTLS,
-		Domain:              nc.Domain,
-		Cipher:              nc.Cipher,
-		Plugin:              nc.Plugin,
-		PluginOpt:           nc.PluginOpt,
-		ServerKey:           nc.ServerKey,
-		TLS:                 nc.TLS,
-		Flow:                nc.Flow,
-		Decryption:          nc.Decryption,
-		TLSSettings:         cloneAnyMap(nc.TLSSettings),
-		Host:                nc.Host,
-		ServerName:          nc.ServerName,
-		Version:             nc.Version,
-		UpMbps:              nc.UpMbps,
-		DownMbps:            nc.DownMbps,
-		Obfs:                nc.Obfs,
-		ObfsPassword:        nc.ObfsPassword,
-		CongestionControl:   nc.CongestionControl,
-		PaddingScheme:       string(nc.PaddingScheme),
-		Transport:           nc.Transport,
-		TrafficPattern:      nc.TrafficPattern,
-		Multiplex:           multiplex,
-		AcceptProxyProtocol: nc.AcceptProxyProtocol,
-		XHTTPDownlink:       xhttpDownlinkFromPanel(nc.XHTTPDownlink),
+		Protocol:             nc.Protocol,
+		ListenIP:             nc.ListenIP,
+		ServerPort:           nc.ServerPort,
+		Network:              nc.Network,
+		NetworkSettings:      cloneAnyMap(nc.NetworkSettings),
+		Routes:               routes,
+		KernelType:           nc.KernelType,
+		KernelLogLevel:       nc.KernelLogLevel,
+		CustomOutbounds:      outbounds,
+		CustomRoutes:         cloneMapSlice(nc.CustomRoutes),
+		CustomRouteRules:     customRouteRules,
+		CertConfig:           certCfg,
+		AutoTLS:              nc.AutoTLS,
+		Domain:               nc.Domain,
+		Cipher:               nc.Cipher,
+		Plugin:               nc.Plugin,
+		PluginOpt:            nc.PluginOpt,
+		ServerKey:            nc.ServerKey,
+		TLS:                  nc.TLS,
+		Flow:                 nc.Flow,
+		Decryption:           nc.Decryption,
+		TLSSettings:          cloneAnyMap(nc.TLSSettings),
+		Host:                 nc.Host,
+		ServerName:           nc.ServerName,
+		Version:              nc.Version,
+		UpMbps:               nc.UpMbps,
+		DownMbps:             nc.DownMbps,
+		Obfs:                 nc.Obfs,
+		ObfsPassword:         nc.ObfsPassword,
+		CongestionControl:    nc.CongestionControl,
+		PaddingScheme:        string(nc.PaddingScheme),
+		Transport:            nc.Transport,
+		TrafficPattern:       nc.TrafficPattern,
+		Multiplex:            multiplex,
+		AcceptProxyProtocol:  nc.AcceptProxyProtocol,
+		XHTTPDownlink:        xhttpDownlinkFromPanel(nc.XHTTPDownlink),
+		XHTTPRealityDownlink: realityDownlinkFromPanel(nc.XHTTPRealityDownlink, nc.NetworkSettings),
 	}
+}
+
+func realityDownlinkFromPanel(in *panel.XHTTPRealityDownlinkConfig, network map[string]any) *XHTTPRealityDownlink {
+	if in != nil && in.Enabled {
+		names := append([]string{}, in.ServerNames...)
+		if in.ServerName != "" {
+			names = append([]string{in.ServerName}, names...)
+		}
+		ids := append([]string{}, in.ShortIDs...)
+		if in.ShortID != "" {
+			ids = append([]string{in.ShortID}, ids...)
+		}
+		return &XHTTPRealityDownlink{
+			Enabled:     true,
+			ListenIP:    in.ListenIP,
+			Port:        in.Port,
+			PrivateKey:  in.PrivateKey,
+			ShortIDs:    ids,
+			ServerNames: names,
+			Dest:        in.Dest,
+			Path:        in.Path,
+		}
+	}
+	return RealityDownlinkFromNetwork(network)
 }
 
 func xhttpDownlinkFromPanel(in *panel.XHTTPDownlinkConfig) *XHTTPDownlink {
@@ -256,43 +281,67 @@ func (n *NodeSpec) ToPanel() *panel.NodeConfig {
 	}
 
 	return &panel.NodeConfig{
-		Protocol:            n.Protocol,
-		ListenIP:            n.ListenIP,
-		ServerPort:          n.ServerPort,
-		Network:             n.Network,
-		NetworkSettings:     cloneAnyMap(n.NetworkSettings),
-		Routes:              routes,
-		KernelType:          n.KernelType,
-		KernelLogLevel:      n.KernelLogLevel,
-		CustomOutbounds:     outbounds,
-		CustomRoutes:        cloneMapSlice(n.CustomRoutes),
-		CustomRouteRules:    customRouteRules,
-		CertConfig:          certCfg,
-		AutoTLS:             n.AutoTLS,
-		Domain:              n.Domain,
-		Cipher:              n.Cipher,
-		Plugin:              n.Plugin,
-		PluginOpt:           n.PluginOpt,
-		ServerKey:           n.ServerKey,
-		TLS:                 n.TLS,
-		Flow:                n.Flow,
-		Decryption:          n.Decryption,
-		TLSSettings:         cloneAnyMap(n.TLSSettings),
-		Host:                n.Host,
-		ServerName:          n.ServerName,
-		Version:             n.Version,
-		UpMbps:              n.UpMbps,
-		DownMbps:            n.DownMbps,
-		Obfs:                n.Obfs,
-		ObfsPassword:        n.ObfsPassword,
-		CongestionControl:   n.CongestionControl,
-		PaddingScheme:       panel.StringOrArray(n.PaddingScheme),
-		Transport:           n.Transport,
-		TrafficPattern:      n.TrafficPattern,
-		Multiplex:           multiplex,
-		AcceptProxyProtocol: n.AcceptProxyProtocol,
-		XHTTPDownlink:       xhttpDownlinkToPanel(n.XHTTPDownlink),
+		Protocol:             n.Protocol,
+		ListenIP:             n.ListenIP,
+		ServerPort:           n.ServerPort,
+		Network:              n.Network,
+		NetworkSettings:      cloneAnyMap(n.NetworkSettings),
+		Routes:               routes,
+		KernelType:           n.KernelType,
+		KernelLogLevel:       n.KernelLogLevel,
+		CustomOutbounds:      outbounds,
+		CustomRoutes:         cloneMapSlice(n.CustomRoutes),
+		CustomRouteRules:     customRouteRules,
+		CertConfig:           certCfg,
+		AutoTLS:              n.AutoTLS,
+		Domain:               n.Domain,
+		Cipher:               n.Cipher,
+		Plugin:               n.Plugin,
+		PluginOpt:            n.PluginOpt,
+		ServerKey:            n.ServerKey,
+		TLS:                  n.TLS,
+		Flow:                 n.Flow,
+		Decryption:           n.Decryption,
+		TLSSettings:          cloneAnyMap(n.TLSSettings),
+		Host:                 n.Host,
+		ServerName:           n.ServerName,
+		Version:              n.Version,
+		UpMbps:               n.UpMbps,
+		DownMbps:             n.DownMbps,
+		Obfs:                 n.Obfs,
+		ObfsPassword:         n.ObfsPassword,
+		CongestionControl:    n.CongestionControl,
+		PaddingScheme:        panel.StringOrArray(n.PaddingScheme),
+		Transport:            n.Transport,
+		TrafficPattern:       n.TrafficPattern,
+		Multiplex:            multiplex,
+		AcceptProxyProtocol:  n.AcceptProxyProtocol,
+		XHTTPDownlink:        xhttpDownlinkToPanel(n.XHTTPDownlink),
+		XHTTPRealityDownlink: realityDownlinkToPanel(n.XHTTPRealityDownlink),
 	}
+}
+
+func realityDownlinkToPanel(in *XHTTPRealityDownlink) *panel.XHTTPRealityDownlinkConfig {
+	if in == nil || !in.Enabled {
+		return nil
+	}
+	out := &panel.XHTTPRealityDownlinkConfig{
+		Enabled:     true,
+		ListenIP:    in.ListenIP,
+		Port:        in.Port,
+		PrivateKey:  in.PrivateKey,
+		ShortIDs:    append([]string{}, in.ShortIDs...),
+		ServerNames: append([]string{}, in.ServerNames...),
+		Dest:        in.Dest,
+		Path:        in.Path,
+	}
+	if len(out.ShortIDs) == 1 {
+		out.ShortID = out.ShortIDs[0]
+	}
+	if len(out.ServerNames) == 1 {
+		out.ServerName = out.ServerNames[0]
+	}
+	return out
 }
 
 func xhttpDownlinkToPanel(in *XHTTPDownlink) *panel.XHTTPDownlinkConfig {

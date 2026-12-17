@@ -49,6 +49,24 @@ type NodeSpec struct {
 	// XHTTPDownlink is the Hysteria2 listener that carries packet-up responses.
 	// Nil or Enabled false keeps the legacy HTTP GET downlink.
 	XHTTPDownlink *XHTTPDownlink `json:"xhttp_downlink,omitempty"`
+
+	// XHTTPRealityDownlink is a Reality listener for the same packet-up session.
+	// The main inbound stays plaintext xhttp. Nil leaves that path unchanged.
+	XHTTPRealityDownlink *XHTTPRealityDownlink `json:"xhttp_reality_downlink,omitempty"`
+}
+
+// XHTTPRealityDownlink is the panel field xhttp_reality_downlink, or
+// network_settings.extra.realityDownlink. PrivateKey is the server key and
+// is not copied into client subscriptions by this process.
+type XHTTPRealityDownlink struct {
+	Enabled     bool
+	ListenIP    string
+	Port        int
+	PrivateKey  string
+	ShortIDs    []string
+	ServerNames []string
+	Dest        string
+	Path        string
 }
 
 // XHTTPDownlink is the panel field xhttp_downlink.

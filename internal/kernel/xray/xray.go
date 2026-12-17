@@ -75,7 +75,8 @@ type Xray struct {
 	// Atomic so IsRunning / GetConnections never block.
 	running atomic.Bool
 
-	// downlink is the Hysteria2 listener for xhttp packet-up responses.
+	// downlink is the extra listener for xhttp packet-up responses.
+	// It is Hysteria2, Reality, or both wrapped together.
 	// Guarded by mu. Closed outside the lock.
 	downlink io.Closer
 }
@@ -234,11 +235,14 @@ func (x *Xray) Stop() {
 	closeOld(inst, ld)
 }
 
-// restartDownlink closes the previous Hysteria2 listener before binding the
+// restartDownlink closes the previous extra listener before binding the
 // new one. UDP cannot share the port cleanly across two listeners.
 // If the new bind fails, the previous config is started again.
 func (x *Xray) restartDownlink(nc *model.NodeSpec) (io.Closer, error) {
 	if err := model.ValidateXHTTPDownlink(nc, "xray"); err != nil {
+		return nil, err
+	}
+	if err := model.ValidateXHTTPRealityDownlink(nc, "xray"); err != nil {
 		return nil, err
 	}
 	x.mu.Lock()
@@ -249,10 +253,7 @@ func (x *Xray) restartDownlink(nc *model.NodeSpec) (io.Closer, error) {
 	if old != nil {
 		_ = old.Close()
 	}
-	if nc == nil || nc.XHTTPDownlink == nil || !nc.XHTTPDownlink.Enabled {
-		return nil, nil
-	}
-	srv, err := xhttpdown.Listen(nc.XHTTPDownlink)
+	srv, err := startDownlinks(nc)
 	if err != nil {
 		x.restoreDownlink(prev)
 		return nil, err
@@ -260,13 +261,69 @@ func (x *Xray) restartDownlink(nc *model.NodeSpec) (io.Closer, error) {
 	return srv, nil
 }
 
-func (x *Xray) restoreDownlink(prev *model.NodeSpec) {
-	if prev == nil || prev.XHTTPDownlink == nil || !prev.XHTTPDownlink.Enabled {
-		return
+func startDownlinks(nc *model.NodeSpec) (io.Closer, error) {
+	if nc == nil {
+		return nil, nil
 	}
-	restored, err := xhttpdown.Listen(prev.XHTTPDownlink)
+	var closers []io.Closer
+	closeAll := func() {
+		for _, c := range closers {
+			_ = c.Close()
+		}
+	}
+	if nc.XHTTPDownlink != nil && nc.XHTTPDownlink.Enabled {
+		srv, err := xhttpdown.Listen(nc.XHTTPDownlink)
+		if err != nil {
+			closeAll()
+			return nil, err
+		}
+		if srv != nil {
+			closers = append(closers, srv)
+		}
+	}
+	if nc.XHTTPRealityDownlink != nil && nc.XHTTPRealityDownlink.Enabled {
+		srv, err := xhttpdown.ListenReality(nc)
+		if err != nil {
+			closeAll()
+			return nil, err
+		}
+		if srv != nil {
+			closers = append(closers, srv)
+		}
+	}
+	if len(closers) == 0 {
+		return nil, nil
+	}
+	if len(closers) == 1 {
+		return closers[0], nil
+	}
+	return closerGroup{closers: closers}, nil
+}
+
+type closerGroup struct {
+	closers []io.Closer
+}
+
+func (g closerGroup) Close() error {
+	var err error
+	for _, c := range g.closers {
+		if c == nil {
+			continue
+		}
+		if closeErr := c.Close(); err == nil {
+			err = closeErr
+		}
+	}
+	return err
+}
+
+func (x *Xray) restoreDownlink(prev *model.NodeSpec) {
+	restored, err := startDownlinks(prev)
 	if err != nil {
 		nlog.Core().Error("xhttp_downlink restore failed", "error", err)
+		return
+	}
+	if restored == nil {
 		return
 	}
 	x.mu.Lock()
