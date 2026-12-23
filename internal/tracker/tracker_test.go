@@ -171,6 +171,61 @@ func TestFlushAliveIPs(t *testing.T) {
 	}
 }
 
+func TestFlushAliveIPs_ReturnsIndependentCopy(t *testing.T) {
+	tr := New()
+	tr.Process(map[int][2]int64{1: {100, 200}}, map[int]map[string]bool{
+		1: {"1.1.1.1": true},
+	}, 1)
+
+	first := tr.FlushAliveIPs()
+	second := tr.FlushAliveIPs()
+	if len(first) == 0 || len(second) == 0 {
+		t.Fatal("expected alive IPs from both flushes")
+	}
+
+	first[1][0] = "9.9.9.9"
+	delete(first, 1)
+
+	if len(second[1]) != 1 || second[1][0] != "1.1.1.1" {
+		t.Fatalf("second flush changed after mutating the first: %v", second[1])
+	}
+
+	third := tr.FlushAliveIPs()
+	if len(third[1]) != 1 || third[1][0] != "1.1.1.1" {
+		t.Fatalf("later flush saw mutated copy: %v", third[1])
+	}
+}
+
+func TestFlushAliveIPs_ConcurrentFlushAndRead(t *testing.T) {
+	tr := New()
+	tr.Process(map[int][2]int64{1: {100, 200}, 2: {30, 40}}, map[int]map[string]bool{
+		1: {"1.1.1.1": true, "2.2.2.2": true},
+		2: {"3.3.3.3": true},
+	}, 3)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 2000; i++ {
+			got := tr.FlushAliveIPs()
+			for uid, ips := range got {
+				if uid == 0 || len(ips) == 0 {
+					t.Errorf("unexpected snapshot: %v", got)
+					return
+				}
+			}
+			tr.RestoreAliveIPs(got)
+		}
+	}()
+
+	for i := 0; i < 2000; i++ {
+		got := tr.FlushAliveIPs()
+		for range got {
+		}
+	}
+	<-done
+}
+
 func TestFlushAliveIPs_DedupSameIP(t *testing.T) {
 	tr := New()
 	aliveIPs := map[int]map[string]bool{

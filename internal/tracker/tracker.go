@@ -45,17 +45,12 @@ type Tracker struct {
 	// live holds the current snapshot, swapped atomically.
 	// Readers load this pointer without any lock.
 	live atomic.Pointer[snapshot]
-
-	// aliveIPsBuf is a reusable buffer for FlushAliveIPs output.
-	// Avoids allocating a new map+slice every 60s.
-	aliveIPsBuf map[int][]string
 }
 
 func New() *Tracker {
 	t := &Tracker{
 		lastSeen:       make(map[int][2]int64),
 		pendingTraffic: make(map[int][2]int64),
-		aliveIPsBuf:    make(map[int][]string),
 	}
 	// Publish initial empty snapshot.
 	t.live.Store(&snapshot{
@@ -154,30 +149,22 @@ func (t *Tracker) HasTraffic() bool {
 }
 
 // FlushAliveIPs returns the current per-user alive IPs every time so each
-// panel report can refresh Redis TTL. Reuses an internal buffer.
+// panel report can refresh Redis TTL.
+//
+// The returned map and slices are a private copy. Callers may keep them
+// while another report flushes again; member push and device report run
+// on different timers and both read this snapshot.
 func (t *Tracker) FlushAliveIPs() map[int][]string {
 	s := t.live.Load()
-
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	for k := range t.aliveIPsBuf {
-		delete(t.aliveIPsBuf, k)
-	}
-
+	out := make(map[int][]string, len(s.aliveIPs))
 	for uid, ips := range s.aliveIPs {
-		buf := t.aliveIPsBuf[uid]
-		if buf == nil {
-			buf = make([]string, 0, len(ips))
-		}
-		buf = buf[:0]
+		list := make([]string, 0, len(ips))
 		for ip := range ips {
-			buf = append(buf, ip)
+			list = append(list, ip)
 		}
-		t.aliveIPsBuf[uid] = buf
+		out[uid] = list
 	}
-
-	return t.aliveIPsBuf
+	return out
 }
 
 // CurrentOnline returns a snapshot copy of user_id → device count (distinct IPs).
@@ -191,30 +178,10 @@ func (t *Tracker) CurrentOnline() map[int]int {
 	return cp
 }
 
-// RestoreAliveIPs merges alive IPs back in (used when push to panel fails).
-// Note: this operates on the buffer, which will be overwritten next Process().
-func (t *Tracker) RestoreAliveIPs(data map[int][]string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for uid, ipList := range data {
-		ips := t.aliveIPsBuf[uid]
-		if ips == nil {
-			ips = make([]string, 0, len(ipList))
-		}
-		// Use map for O(n) dedup instead of O(n²) linear search
-		existMap := make(map[string]struct{}, len(ips)+len(ipList))
-		for _, existing := range ips {
-			existMap[existing] = struct{}{}
-		}
-		for _, ip := range ipList {
-			if _, exists := existMap[ip]; !exists {
-				ips = append(ips, ip)
-				existMap[ip] = struct{}{}
-			}
-		}
-		t.aliveIPsBuf[uid] = ips
-	}
-}
+// RestoreAliveIPs is kept for the failed-push path. FlushAliveIPs always
+// reports the current live snapshot, so a failed push does not need to
+// put IPs back: the next report reads them again.
+func (t *Tracker) RestoreAliveIPs(map[int][]string) {}
 
 // LogStats logs current tracking statistics.
 // Lock-free: reads from live snapshot.
