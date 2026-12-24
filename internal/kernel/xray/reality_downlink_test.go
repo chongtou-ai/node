@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/http2"
+
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/transport/internet/reality"
 
@@ -152,6 +154,70 @@ func TestXHTTPRealityDownlinkEcho(t *testing.T) {
 	}
 	if !bytes.Contains(buf[:n], []byte("pong")) {
 		t.Fatalf("downlink = %q status %d", buf[:n], downResp.StatusCode)
+	}
+
+	// Xray Reality downloads use HTTP/2. After Reality unwraps TLS the
+	// downlink server sees that preface as h2c.
+	sessionH2 := "44444444-4444-4444-8444-444444444444"
+	uplinkH2 := fmt.Sprintf("http://127.0.0.1:%d/%s/0?x_padding=%s", xhttpPort, sessionH2, padding)
+	reqH2, err := http.NewRequest(http.MethodPost, uplinkH2, bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	respH2, err := http.DefaultClient.Do(reqH2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	respH2Body, _ := io.ReadAll(respH2.Body)
+	_ = respH2.Body.Close()
+	if respH2.StatusCode != http.StatusOK {
+		t.Fatalf("h2 uplink POST status %d body %q", respH2.StatusCode, respH2Body)
+	}
+
+	downH2, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", downPort))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer downH2.Close()
+	ctxH2, cancelH2 := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancelH2()
+	securedH2, err := reality.UClient(downH2, &reality.Config{
+		PublicKey:   priv.PublicKey().Bytes(),
+		ShortId:     shortRaw,
+		ServerName:  "www.cloudflare.com",
+		Fingerprint: "chrome",
+	}, ctxH2, xnet.TCPDestination(xnet.ParseAddress("www.cloudflare.com"), 443))
+	if err != nil {
+		t.Fatalf("reality h2: %v", err)
+	}
+	defer securedH2.Close()
+	_ = downH2.SetDeadline(time.Now().Add(20 * time.Second))
+
+	var dialed bool
+	h2Client := &http.Client{Transport: &http2.Transport{
+		AllowHTTP: true,
+		DialTLSContext: func(context.Context, string, string, *tls.Config) (net.Conn, error) {
+			if dialed {
+				return nil, fmt.Errorf("unexpected second dial")
+			}
+			dialed = true
+			return securedH2, nil
+		},
+	}}
+	h2Resp, err := h2Client.Get("http://www.cloudflare.com/" + sessionH2)
+	if err != nil {
+		t.Fatalf("h2 downlink GET: %v", err)
+	}
+	defer h2Resp.Body.Close()
+	if h2Resp.ProtoMajor != 2 {
+		t.Fatalf("downlink proto = %s", h2Resp.Proto)
+	}
+	n, err = h2Resp.Body.Read(buf)
+	if err != nil && n == 0 {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(buf[:n], []byte("pong")) {
+		t.Fatalf("h2 downlink = %q status %d", buf[:n], h2Resp.StatusCode)
 	}
 }
 

@@ -65,8 +65,11 @@ func ListenReality(nc *model.NodeSpec) (*RealityServer, error) {
 	}
 	wrapped := goreality.NewListener(raw, xcfg.GetREALITYConfig())
 	xhttpCfg := xhttpConfig(nc)
+	// Reality terminates TLS before this server sees the connection, so the
+	// client HTTP/2 preface arrives as h2c. Xray uses HTTP/2 for every Reality download.
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
+	protocols.SetUnencryptedHTTP2(true)
 	srv := &http.Server{
 		Handler:           &realityHandler{xhttp: xhttpCfg, host: xhttpHost(nc)},
 		ReadHeaderTimeout: 4 * time.Second,
