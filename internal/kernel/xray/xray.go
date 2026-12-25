@@ -40,7 +40,8 @@ import (
 
 const (
 	// drainTimeout is how long Stop waits for in-flight connections to finish
-	// before hard-killing the instance. Skipped during hot-reload for speed.
+	// before closing the instance. Hot reload closes the old listener immediately
+	// so new connections cannot land on the instance being replaced.
 	drainTimeout = 5 * time.Second
 	// startTimeout caps how long instance.Start() may block.
 	startTimeout = 30 * time.Second
@@ -120,7 +121,7 @@ func (x *Xray) Protocols() []string {
 //	Phase 2 – Create:     xrayCore.New + capture LD (brief global lock)
 //	Phase 3 – StartNew:   instance.Start            (no lock, potentially slow)
 //	Phase 4 – Swap:       store new, extract old     (brief kernel lock)
-//	Phase 5 – RecycleOld: close old in background    (non-blocking)
+//	Phase 5 – RecycleOld: close old listener now     (non-blocking)
 func (x *Xray) Start(nodeConfig *model.NodeSpec, users []model.UserSpec, tls kernel.TLSCert) error {
 	// ── Phase 1: Build config (no shared state) ─────────────────────────
 	x.ensureGeoData(nodeConfig)
@@ -810,20 +811,16 @@ func startWithTimeout(inst *xrayCore.Instance, timeout time.Duration) error {
 }
 
 // closeOld shuts down a previously running instance and its dispatcher.
-// Recycling happens in a background goroutine to prevent the main thread
-// from blocking on slow connection draining, enabling "hitless" reload.
+// The old listener is closed immediately. Xray sets SO_REUSEPORT, so leaving
+// that listener open lets new connections land on the old instance while the
+// replacement is already accepting. XHTTP packet-up then splits one session
+// across both instances and the uplink stalls.
+// Close runs in the background so a slow shutdown does not block reload.
 func closeOld(inst *xrayCore.Instance, ld *LimitDispatcher) {
 	if inst == nil {
 		return
 	}
 	go func() {
-		// 1. Drain connections gracefully (best effort, e.g. 5 minutes)
-		// We use a much longer timeout here than the default Stop() because
-		// it's running in background and doesn't block new user connections.
-		if ld != nil {
-			drainConns(ld, 5*time.Minute)
-		}
-		// 2. Hard close
 		inst.Close()
 		if ld != nil {
 			ld.ResetConns()
@@ -833,7 +830,7 @@ func closeOld(inst *xrayCore.Instance, ld *LimitDispatcher) {
 }
 
 // drainConns waits up to timeout for the dispatcher's active connections to
-// reach zero. Used only during graceful Stop, not during hot-reload.
+// reach zero. Used during graceful Stop.
 func drainConns(ld *LimitDispatcher, timeout time.Duration) {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
