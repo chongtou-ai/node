@@ -1,7 +1,6 @@
 package xhttpdown
 
 import (
-	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -85,14 +84,17 @@ func ListenReality(nc *model.NodeSpec) (*RealityServer, error) {
 	return out, nil
 }
 
-// Close stops the Reality listener.
+// Close stops the Reality listener and the downloads still using it.
+// Shutdown would wait for those streams and then leave the connections
+// on the old server after the replacement has bound the same port.
 func (s *RealityServer) Close() error {
 	if s == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	err := s.srv.Shutdown(ctx)
+	var err error
+	if s.srv != nil {
+		err = s.srv.Close()
+	}
 	if s.httpLn != nil {
 		_ = s.httpLn.Close()
 	}
