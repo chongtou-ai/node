@@ -645,7 +645,12 @@ func (ln *Listener) Close() error {
 		}
 		return ln.h3listener.Close()
 	} else if ln.listener != nil {
-		return ln.listener.Close()
+		// Closing only the listen socket leaves accepted HTTP connections
+		// alive. A reverse proxy can keep posting on those connections
+		// after this instance has been replaced.
+		err := ln.server.Close()
+		_ = ln.listener.Close()
+		return err
 	}
 	return errors.New("listener does not have an HTTP/3 server or a net.listener")
 }
