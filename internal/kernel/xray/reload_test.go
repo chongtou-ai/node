@@ -10,7 +10,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/cedar2025/xboard-node/internal/config"
 	"github.com/cedar2025/xboard-node/internal/kernel"
@@ -49,8 +48,8 @@ func TestReloadStopsOldXHTTPListener(t *testing.T) {
 		t.Fatalf("listeners after start = %d, want 1", got)
 	}
 
-	// Keep one proxied session open so a delayed close would leave the old
-	// listener accepting while the replacement is already bound.
+	// Keep one proxied session open. Reload must close that listener before
+	// the replacement binds, even while the old session is still open.
 	hold, err := openPacketUp(port, users[0].UUID, echo.Addr().(*net.TCPAddr).Port, "33333333-3333-4333-8333-333333333333")
 	if err != nil {
 		t.Fatalf("open session: %v", err)
@@ -68,16 +67,8 @@ func TestReloadStopsOldXHTTPListener(t *testing.T) {
 		t.Fatalf("reload: %v", err)
 	}
 
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		got := listenCount(t, port)
-		if got == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("listeners after reload = %d, want 1; old xhttp listener still accepting", got)
-		}
-		time.Sleep(50 * time.Millisecond)
+	if got := listenCount(t, port); got != 1 {
+		t.Fatalf("listeners after reload = %d, want 1; old xhttp listener still accepting", got)
 	}
 
 	next, err := openPacketUp(port, users[0].UUID, echo.Addr().(*net.TCPAddr).Port, "44444444-4444-4444-8444-444444444444")
