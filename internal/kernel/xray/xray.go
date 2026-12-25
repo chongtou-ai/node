@@ -39,10 +39,6 @@ import (
 )
 
 const (
-	// drainTimeout is how long Stop waits for in-flight connections to finish
-	// before closing the instance. Hot reload closes the old listener immediately
-	// so new connections cannot land on the instance being replaced.
-	drainTimeout = 5 * time.Second
 	// startTimeout caps how long instance.Start() may block.
 	startTimeout = 30 * time.Second
 )
@@ -111,17 +107,16 @@ func (x *Xray) Protocols() []string {
 
 // ─── Lifecycle ──────────────────────────────────────────────────────────────
 
-// Start builds a new xray-core instance and atomically replaces the old
-// one. The method is organised in five non-overlapping phases so that the
-// kernel mutex is never held during slow operations (Start / Close).
-// Crucially, the old instance stays alive until the new one is confirmed
-// running — if StartNew fails, the old instance is untouched.
+// Start builds a new xray-core instance. If one is already running, it is
+// closed before the new instance binds. Xray sets SO_REUSEPORT, so starting
+// the replacement first would leave two listeners accepting the same port
+// and split an XHTTP session across both instances.
 //
-//	Phase 1 – Build:      generate protobuf config  (no lock, pure computation)
-//	Phase 2 – Create:     xrayCore.New + capture LD (brief global lock)
-//	Phase 3 – StartNew:   instance.Start            (no lock, potentially slow)
-//	Phase 4 – Swap:       store new, extract old     (brief kernel lock)
-//	Phase 5 – RecycleOld: close old listener now     (non-blocking)
+//	Phase 1 – Build:    generate protobuf config  (no lock, pure computation)
+//	Phase 2 – Create:   xrayCore.New + capture LD (brief global lock)
+//	Phase 3 – StopOld:  close the running instance before the new bind
+//	Phase 4 – StartNew: instance.Start and extra downlink listeners
+//	Phase 5 – Store:    publish the new instance
 func (x *Xray) Start(nodeConfig *model.NodeSpec, users []model.UserSpec, tls kernel.TLSCert) error {
 	// ── Phase 1: Build config (no shared state) ─────────────────────────
 	x.ensureGeoData(nodeConfig)
@@ -145,7 +140,10 @@ func (x *Xray) Start(nodeConfig *model.NodeSpec, users []model.UserSpec, tls ker
 		return fmt.Errorf("create xray: %w", err)
 	}
 
-	// ── Phase 3: Start new (no lock, potentially slow) ──────────────────
+	// ── Phase 3: Close the old instance before the new one listens ──────
+	x.stopNow()
+
+	// ── Phase 4: Start new (no lock, potentially slow) ──────────────────
 	if err := startWithTimeout(inst, startTimeout); err != nil {
 		inst.Close()
 		return err
@@ -156,11 +154,8 @@ func (x *Xray) Start(nodeConfig *model.NodeSpec, users []model.UserSpec, tls ker
 		return err
 	}
 
-	// ── Phase 4: Swap old → new (brief kernel lock) ─────────────────────
+	// ── Phase 5: Store the new instance ─────────────────────────────────
 	x.mu.Lock()
-	old := x.instance
-	oldLD := x.limitDispatcher
-	oldDL := x.downlink
 	x.instance = inst
 	x.downlink = dl
 	x.limitDispatcher = ld
@@ -173,12 +168,6 @@ func (x *Xray) Start(nodeConfig *model.NodeSpec, users []model.UserSpec, tls ker
 	x.lastKernelHash = kernel.ComputeHash(nodeConfig, users)
 	x.running.Store(true)
 	x.mu.Unlock()
-
-	// ── Phase 5: Recycle old (background, non-blocking) ─────────────────
-	closeOld(old, oldLD)
-	if oldDL != nil {
-		_ = oldDL.Close()
-	}
 
 	x.updateDispatcherLimits(users)
 	x.updateBandwidthLimits(users)
@@ -210,12 +199,19 @@ func (x *Xray) Reload(nodeConfig *model.NodeSpec, users []model.UserSpec, tls ke
 	}
 	x.mu.Unlock()
 
-	nlog.Core().Info("xray: configuration changed, performing full restart")
+	nlog.Core().Info("xray: configuration changed, restarting kernel")
 	return x.Start(nodeConfig, users, tls)
 }
 
-// Stop gracefully shuts down the kernel, draining active connections first.
+// Stop shuts down the kernel. The listener is closed before Stop returns,
+// so a following Start cannot share the port with this instance.
 func (x *Xray) Stop() {
+	x.stopNow()
+}
+
+// stopNow closes the current instance and its extra downlink listener.
+// It waits for Close so the listen socket is gone before the caller binds again.
+func (x *Xray) stopNow() {
 	x.running.Store(false)
 
 	x.mu.Lock()
@@ -230,10 +226,12 @@ func (x *Xray) Stop() {
 	if dl != nil {
 		_ = dl.Close()
 	}
-	if ld != nil {
-		drainConns(ld, drainTimeout)
+	if inst != nil {
+		_ = inst.Close()
 	}
-	closeOld(inst, ld)
+	if ld != nil {
+		ld.ResetConns()
+	}
 }
 
 // restartDownlink closes the previous extra listener before binding the
@@ -807,37 +805,6 @@ func startWithTimeout(inst *xrayCore.Instance, timeout time.Duration) error {
 	case <-time.After(timeout):
 		go inst.Close()
 		return fmt.Errorf("start xray: timeout after %v", timeout)
-	}
-}
-
-// closeOld shuts down a previously running instance and its dispatcher.
-// The old listener is closed immediately. Xray sets SO_REUSEPORT, so leaving
-// that listener open lets new connections land on the old instance while the
-// replacement is already accepting. XHTTP packet-up then splits one session
-// across both instances and the uplink stalls.
-// Close runs in the background so a slow shutdown does not block reload.
-func closeOld(inst *xrayCore.Instance, ld *LimitDispatcher) {
-	if inst == nil {
-		return
-	}
-	go func() {
-		inst.Close()
-		if ld != nil {
-			ld.ResetConns()
-		}
-		nlog.Core().Debug("xray: old instance recycled")
-	}()
-}
-
-// drainConns waits up to timeout for the dispatcher's active connections to
-// reach zero. Used during graceful Stop.
-func drainConns(ld *LimitDispatcher, timeout time.Duration) {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if ld.connCount.Load() == 0 {
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
 	}
 }
 
